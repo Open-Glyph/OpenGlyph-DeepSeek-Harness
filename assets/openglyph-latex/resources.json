@@ -1,7 +1,7 @@
 {
   "schema": "openglyph.dsh.latex-resources.v1",
   "source_repository": "https://github.com/Open-Glyph/OpenGlyph-LaTeX",
-  "source_commit": "9101b2d3d2e209d156010f9426d07005fe81b35d",
+  "source_commit": "795cb19b635b537ec25e6674fe8489b84fc5edc9",
   "source_version": "0.3.0",
   "glyph_count": 22583,
   "font_sha256": "4a7dec81374d071aa163e6198d26b8c5037bc079e7d32fc68dab0163180048c1",
@@ -42,9 +42,9 @@
       "path": "README.md",
       "stored": "README.md",
       "compression": null,
-      "bytes": 9421,
-      "sha256": "e2e2eb9acb662a58797b4b43d79bb6e0aa835f2b1f708db3375d66d6e022a305",
-      "stored_sha256": "e2e2eb9acb662a58797b4b43d79bb6e0aa835f2b1f708db3375d66d6e022a305"
+      "bytes": 10442,
+      "sha256": "be8f17301be905b06a9f22a3808b372bffcb5a6dce3c4a5273a900ef7b3cd1f0",
+      "stored_sha256": "be8f17301be905b06a9f22a3808b372bffcb5a6dce3c4a5273a900ef7b3cd1f0"
     },
     {
       "path": "ebag/OpenGlyphEbag.otf",
@@ -162,17 +162,17 @@
       "path": "scripts/oglib/ocr_markup.py",
       "stored": "scripts/oglib/ocr_markup.py",
       "compression": null,
-      "bytes": 8404,
-      "sha256": "dfc0e50bd2b5487ecad40c0a01d8e2d68bc7c3253a3c8c9285ee926704b743c4",
-      "stored_sha256": "dfc0e50bd2b5487ecad40c0a01d8e2d68bc7c3253a3c8c9285ee926704b743c4"
+      "bytes": 10110,
+      "sha256": "02c9f0f4c3bbb49c0c58f5f754becd48219b5ca60584c2bab7d24167b5292236",
+      "stored_sha256": "02c9f0f4c3bbb49c0c58f5f754becd48219b5ca60584c2bab7d24167b5292236"
     },
     {
       "path": "scripts/oglib/ocr_project.py",
       "stored": "scripts/oglib/ocr_project.py",
       "compression": null,
-      "bytes": 9482,
-      "sha256": "30d8691977c3418ef07fe18f6a2f60e2100921576640615d8268c0d59a037e4d",
-      "stored_sha256": "30d8691977c3418ef07fe18f6a2f60e2100921576640615d8268c0d59a037e4d"
+      "bytes": 14537,
+      "sha256": "9ac3596a39bd2580accc96bdf1345ab0a8f8fa5a73a1da38edc37e6efd40b60e",
+      "stored_sha256": "9ac3596a39bd2580accc96bdf1345ab0a8f8fa5a73a1da38edc37e6efd40b60e"
     },
     {
       "path": "scripts/oglib/project.py",

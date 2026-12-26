@@ -134,6 +134,14 @@ OpenGlyph is a LaTeX package for named, font-backed historical Chinese glyphs. I
 
 ## OpenGlyph-OCR-IDS 输出直接排印（0.3）
 
+开发版还支持网页核对后保存的 `openglyph-ocr-review.json`。无法释读的原形字先生成字体，再用“把原形字插入校订稿”放到选定位置，保存并下载核对 JSON。随后直接运行：
+
+```sh
+python scripts/openglyph.py ocr openglyph-ocr-review.json --remote -o paper
+```
+
+程序优先排印导出的人工校订稿，模型原文、候选、字框及字体绑定留在来源 JSON 中。`⟦gwz:sha256:…⟧` 引用对应的原形字体，通过当前登录账号下载并核对字体包哈希、字形身份与 cmap；多个单字字体即使用相同 U+E000，也会用独立字体别名正确排印。PDF 复制文字时保留字形标记。只有裸标记、没有字体绑定时会报错；不会猜字或静默重新造一个形体。原图轮廓字体仍是待核对草稿，不表示恢复了原字库，也不表示释读已确认。
+
 图片识别使用已登录的 `guwenzi-tools>=0.7`，模型在服务端运行：
 
 ```sh
@@ -154,7 +162,8 @@ OCR 导入需要 `fonttools` 和远端调用所用的 `guwenzi-tools`；不需�
 
 ```sh
 python scripts/openglyph.py ocr result.json --plan -o plan.json
-# 用 requirements[].arguments 调 glyph_compose，下载 bundle_asset。
+# 对含 arguments 的 requirements 调 glyph_compose；glyph_fonts 引用已生成的原形字体包。
+# 私有原形的 resolution.bundles[] 还须带 bindings，保留 plan.glyph_fonts 中的 key/alias。
 # resolution.json: {"aliases":{"gw:ebag_s093-073":"实际返回的namespace:gN"},
 #  "bundles":[{"path":"font-bundle.zip","aliases":["实际返回的namespace:gN"]}]}
 python scripts/openglyph.py ocr result.json --resolution resolution.json -o paper

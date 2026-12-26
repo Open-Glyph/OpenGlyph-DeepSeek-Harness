@@ -90,7 +90,7 @@ export class Controller {
       images,image_failures:imageFailures,
       image_pagination:{total:refs.length,offset:imageOffset,next_offset:imageOffset+selected.length<refs.length?imageOffset+selected.length:null},
       next_tools:guide?.next||[],
-      cautions:tool==='glyph_compose'?['字体可下载不等于字形正确。用最终字体做 glyph_verify，把差异交人核定。']:[],
+      cautions:['glyph_compose','glyph_make_font'].includes(tool)?['字体可下载不等于字形正确。用最终字体做 glyph_verify，把差异交人核定。']:[],
       paging:'完整记录未截断。用 gwz_evidence 读取后续候选或图片；预览坐标不是原图坐标。'}
   }
 
@@ -122,6 +122,10 @@ export class Controller {
       if(args.layout)command.push('--layout',args.layout)
       if(args.writing_mode)command.push('--writing-mode',args.writing_mode)
       if(args.second_options)command.push('--second-options')
+      if(args.character_details)command.push('--character-details')
+      if(args.retrieval_threshold!==undefined)command.push('--retrieval-threshold',String(args.retrieval_threshold))
+      if(args.top_k!==undefined)command.push('--top-k',String(args.top_k))
+      for(const asset of args.registered_asset_ids||[])command.push('--registered-asset',asset)
     }
     try{await this.run(context,[...command,'--output',output])}
     catch(error){throw new CliFailure(error.message,{...error.details,output_dir:output,resume_tool:'gwz_ocr_resume'})}
@@ -130,7 +134,86 @@ export class Controller {
     return {status:'machine_reading',job_id:envelope.job_id,full_json:full,
       text_file:join(output,'text.txt'),output_dir:output,text:result.text,complete:result.complete,
       lines:result.lines,skipped_regions:result.skipped_regions,model:result.model,
+      ...(result.character_details?{character_details:true,characters:result.characters,
+        detection:result.detection,retrieval_threshold:result.retrieval_threshold,top_k:result.top_k,
+        confidence_calibrated:false,automatic_text_replacement:false}:{}),
       reading_verified:false,images:[],next_tools:['gwz_latex_ocr']}
+  }
+
+  async omni(args,exec) {
+    const context=await this.stage(exec,'Omni整页识别')
+    const output=args.output_dir?await workspacePath(context.cwd,args.output_dir,{existing:Boolean(args.resume)}):join(context.directory,'omni')
+    const command=['omni']
+    if(args.resume){
+      command.push('--resume')
+    }else{
+      if(Boolean(args.image)===Boolean(args.asset_id))throw new Error('gwz_omni 必须且只能提供 image 或 asset_id 中的一项。')
+      if(await present(output))throw new Error('Omni回执目录已存在；使用 gwz_omni_resume 或选择新目录。')
+      if(args.image)command.push(await inputFile(context.cwd,args.image,this.config.additionalInputRoots))
+      else command.push('--asset-id',args.asset_id)
+      if(args.mode)command.push('--mode',args.mode)
+    }
+    try{await this.run(context,[...command,'--output',output])}
+    catch(error){throw new CliFailure(error.message,{...error.details,output_dir:output,resume_tool:'gwz_omni_resume'})}
+    const full=join(output,'result.json'),envelope=JSON.parse(await readFile(full,'utf8')),result=envelope.result
+    if(envelope.ok!==true||typeof result?.text!=='string')throw new Error('Omni没有返回完整结果：'+full)
+    const denoised=join(output,'denoised.png'),images=[]
+    let denoisedPath=null
+    if(await present(denoised)){
+      denoisedPath=denoised
+      const data=await readFile(denoised)
+      const attachment=await this.ctx.attachments.saveImage({data,mediaType:'image/png',name:'omni-denoised.png'})
+      images.push({label:'omni-denoised',asset_id:result.denoised_asset?.asset_id||null,attachment})
+    }
+    const alignment=result.alignment&&typeof result.alignment==='object'?result.alignment:null
+    return {status:'machine_reading',job_id:envelope.job_id,full_json:full,
+      text_file:join(output,'text.txt'),raw_text_file:join(output,'raw_text.txt'),
+      denoised_image:denoisedPath,output_dir:output,
+      text:result.text,raw_text:result.raw_text,mode:result.mode,mode_id:result.mode_id,
+      complete:result.complete,model:result.model,
+      glyph_count:Array.isArray(result.glyphs)?result.glyphs.length:0,
+      detection_count:Array.isArray(result.detections)?result.detections.length:0,
+      alignment_schema:alignment?.schema||null,
+      alignment_pair_count:Array.isArray(alignment?.pairs)?alignment.pairs.length:0,
+      reading_verified:false,images,
+      next_tools:['gwz_agent_review','gwz_latex_ocr'],
+      local_review_ui:'需要人工对照原页调框、看虚线粗定位或切换排印字形/原始标记校对时，可在终端运行 guwenzi-tools review-ui '+output}
+  }
+
+  async agentReview(args,exec) {
+    const context=await this.stage(exec,'离线核字索引')
+    const source=await inputFile(context.cwd,args.source_file,this.config.additionalInputRoots)
+    const output=args.output_dir?await workspacePath(context.cwd,args.output_dir,{existing:false}):join(context.directory,'review')
+    if(await present(output))throw new Error('核对输出目录已存在；请指定新的 output_dir。')
+    const command=['agent','review',source,'--output',output]
+    if(args.image)command.push('--image',await inputFile(context.cwd,args.image,this.config.additionalInputRoots))
+    if(args.crop_results)command.push('--crop-results',await inputFile(context.cwd,args.crop_results,this.config.additionalInputRoots))
+    if(args.search_results)command.push('--search-results',await inputFile(context.cwd,args.search_results,this.config.additionalInputRoots))
+    for(const idx of args.units||[])command.push('--unit',String(idx))
+    const ran=await this.run(context,command)
+    const summaryResult=ran.result||ran
+    const reviewFile=summaryResult.files?.review||join(output,'review.json')
+    const index=JSON.parse(await readFile(reviewFile,'utf8'))
+    const images=[]
+    for(const unit of index.units||[]){
+      if(images.length>=this.config.imagePageSize)break
+      const rel=unit.local_crop?.file
+      if(!rel)continue
+      const cropPath=join(output,rel)
+      if(!await present(cropPath))continue
+      const data=await readFile(cropPath)
+      const attachment=await this.ctx.attachments.saveImage({data,mediaType:'image/png',name:basename(cropPath)})
+      images.push({label:unit.source_ref,file:cropPath,attachment})
+    }
+    return {status:'reviewed_evidence',output_dir:output,review_json:reviewFile,
+      crops_json:summaryResult.files?.crops||null,search_json:summaryResult.files?.search||null,
+      ocr_status:index.ocr_status,warnings:index.warnings||[],
+      unit_count:index.unit_count,matched_detection_count:index.matched_detection_count,
+      unmatched_unit_count:index.unmatched_unit_count,reader_box_overlap_count:index.reader_box_overlap_count,
+      local_crop_count:index.local_crop_count,pending_crop_count:index.pending_crop_count,
+      pending_search_count:index.pending_search_count,images,
+      next_tools:['gwz_crop','gwz_glyph_search','gwz_latex_ocr'],
+      local_review_ui:'存在未匹配/重叠字框需要可视化调框时，可在终端运行 guwenzi-tools review-ui '+source+(args.image?' --image '+args.image:'')}
   }
 
   async resume(args,exec) {
@@ -157,7 +240,7 @@ export class Controller {
   async deliver(args,exec) {
     const {context,record}=await this.stored(args.full_json,exec)
     const pack=record.envelope.result?.print_font
-    if(!pack || pack.status!=='ready') throw new Error('这不是已经生成字体的造字结果。先调用 gwz_glyph_compose；单独登记原图不会生成字体。')
+    if(!pack || pack.status!=='ready') throw new Error('这不是已经生成字体的造字结果。先调用 gwz_glyph_compose 或 gwz_glyph_make_font；单独登记原图不会生成字体。')
     const destination=await outputDirectory(context.cwd,join(this.config.deliverableDirectory,args.name))
     const files=[]
     for(const [field,name] of Object.entries(fontFiles)) {

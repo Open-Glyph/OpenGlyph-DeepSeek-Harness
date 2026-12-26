@@ -1,5 +1,6 @@
 """Lossless parser and LaTeX renderer for OpenGlyph-OCR-IDS markup."""
 from __future__ import annotations
+
 import hashlib
 import json
 import re
@@ -7,6 +8,7 @@ from pathlib import Path
 
 GW_NAME = re.compile(r'[a-z0-9_][a-z0-9_.-]*(?:@[0-9]+)?\Z')
 ALIAS = re.compile(r'[A-Za-z][A-Za-z0-9._-]*:[A-Za-z][A-Za-z0-9._-]*\Z')
+GLYPH_CODE = re.compile(r'gwz:(?:sha256:[a-f0-9]{64}|[0-9]{9,})\Z')
 
 
 def parse(text):
@@ -22,7 +24,15 @@ def parse(text):
 
     i = 0
     while i < len(text):
-        if text.startswith('<gw:', i):
+        if text.startswith('⟦gwz:', i):
+            end = text.find('⟧', i + 5)
+            code = text[i + 1:end] if end >= 0 else ''
+            if not GLYPH_CODE.fullmatch(code):
+                raise ValueError('Invalid or unclosed gwz glyph reference')
+            flush()
+            rows.append({'kind': 'gwz', 'value': code, 'source': text[i:end + 1]})
+            i = end + 1
+        elif text.startswith('<gw:', i):
             end = text.find('>', i + 4)
             if end < 0:
                 raise ValueError('Unclosed <gw:...> marker')
@@ -81,7 +91,7 @@ def render(text, aliases):
                 }.get(char, '\\par{}\n' if char == '\n' else char))
             body.append(''.join(escaped))
             continue
-        key = row['kind'] + ':' + row['value']
+        key = row['value'] if row['kind'] == 'gwz' else row['kind'] + ':' + row['value']
         alias = aliases.get(key)
         if not isinstance(alias, str) or not ALIAS.fullmatch(alias):
             raise ValueError('Missing or invalid LaTeX alias for ' + key)
@@ -111,7 +121,20 @@ def load_ocr(path):
         raise ValueError('Invalid OCR JSON') from exc
     if isinstance(value, dict) and value.get('schema') == 'openglyph.dsh.receipt.v1':
         value = value.get('envelope')
-    result = value.get('result', value) if isinstance(value, dict) else None
+    if isinstance(value, dict) and value.get('schema') == 'openglyph.ocr-review.v1':
+        # Review downloads explicitly retain the user's working draft.
+        original = value.get('result')
+        if not isinstance(original, dict):
+            raise ValueError('Review JSON must retain the original OCR result')
+        local = value.get('local_revision') or value.get('revision') or {}
+        if not isinstance(local, dict) or not isinstance(value.get('decisions', {}), dict):
+            raise ValueError('Review revision and decisions must be objects')
+        text = value.get('text', local.get('text', original.get('text')))
+        result = {**original, 'text': text, 'review_decisions': value.get('decisions', {}),
+                  'text_origin': value.get('text_origin', 'user_local_draft' if local else 'machine'),
+                  'reading_verified': False}
+    else:
+        result = value.get('result', value) if isinstance(value, dict) else None
     if not isinstance(result, dict) or not isinstance(result.get('text'), str):
         raise ValueError('JSON must contain result.text')
     return result['text'], result, digest
@@ -129,7 +152,8 @@ def import_file(source, aliases_path, output):
     metadata = {'schema': 'openglyph.ocr-import.v1', 'ocr_sha256': digest, 'text': text,
                 'references': references, 'ocr_options': {k: result[k] for k in
                 ('layout', 'writing_mode', 'second_options', 'machine_reading', 'reading_verified') if k in result},
-                'ocr_text_is_correction': False}
+                'ocr_text_is_correction': result.get('text_origin', 'machine') != 'machine',
+                'text_origin': result.get('text_origin', 'machine')}
     output.with_suffix(output.suffix + '.source.json').write_text(
         json.dumps(metadata, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return {'tex_body': str(output.resolve()), 'source_manifest': str(output.with_suffix(output.suffix + '.source.json').resolve()),
@@ -180,7 +204,10 @@ def requirements(text, coverage=None):
     """Deduplicate exact markers; never merge different source spellings."""
     found = {}
     for row in parse(text):
-        if row['kind'] != 'text':
+        if row['kind'] == 'gwz':
+            code = row['value']
+            found[code] = None if code.startswith('gwz:sha256:') else {'glyph': code}
+        elif row['kind'] != 'text':
             key = row['kind'] + ':' + row['value']
             found[key] = {row['kind'] if row['kind'] == 'ids' else 'glyph': row['value']}
         elif coverage is not None:
@@ -189,4 +216,5 @@ def requirements(text, coverage=None):
                     raise ValueError('Variation selector requires a verified sequence font; original text retained')
                 if not char.isspace() and ord(char) not in coverage:
                     found['unicode:' + char] = {'glyph': char, 'unicode_codepoint': f'U+{ord(char):04X}'}
-    return [{'key': key, 'arguments': value} for key, value in found.items()]
+    return [{'key': key, **({'arguments': value} if value is not None else {})}
+            for key, value in found.items()]

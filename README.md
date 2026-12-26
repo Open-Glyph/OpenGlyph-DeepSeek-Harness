@@ -14,18 +14,18 @@
 - `glyph_compose` 真正生成 SVG、OTF/TTF、码位映射、可复制文本、嵌入字体 Word 和 LaTeX 包。
 - DINO 返回相似候选，不能用高分代替原图—最终字体比较，更不能代替人工核定。
 
-v0.4.0 注册 **37 个原生工具**：21 个远端原子工具、9 个辅助工具和7个LaTeX工具，统一技能入口为 **`/openglyph`**。现在不仅能交付字体包，还能准备真正的论文项目、使用随包22,583字字库、离线编译JSON新字、编译PDF并检查缺字和嵌入字体。部件预览使用WASM，不要求修改macOS桌面版的代码签名安全设置。完整参考见 [工具参数与返回](docs/TOOLS.md)。
+当前开发版注册 **42 个原生工具**：23 个远端原子工具、12 个辅助工具（新增 `gwz_omni`、`gwz_omni_resume`、`gwz_agent_review` 支持 `OpenGlyph-Omni-2` 整页识别与上下文对齐）和 7 个 LaTeX 工具，统一技能入口为 **`/openglyph`**。需要人工可视化调框、看虚线 OCR 粗定位参考或一键切换「排印字形 / 原始标记」校对时，可配合本机离线 `guwenzi-tools review-ui`；已有校订稿快速排印可配合 `guwenzi-tools workbench`。现在不仅能交付字体包，还能准备真正的论文项目、使用随包 22,583 字字库、离线编译 JSON 新字、编译 PDF 并检查缺字和嵌入字体。部件预览使用 WASM，不要求修改 macOS 桌面版的代码签名安全设置。完整参考见 [工具参数与返回](docs/TOOLS.md)。
 
 ## 安装：这些命令粘贴到终端
 
-实际测试的 Harness SDK 为 **0.2.1-rc.5**，Node.js 要求 **24.9+**，含同版本桌面应用。没有声称兼容未测试的alpha。桌面版可直接在应用的插件管理中安装/更新并启用本仓库，不要求另装命令行版DSH；更新后确认插件版本 **0.4.0**，重新加载插件或空闲时重启应用后开新会话。若 `/` 列表仍只有旧名，说明旧插件/会话目录缓存尚未刷新。
+实际测试的 Harness SDK 为 **0.2.1-rc.5**，Node.js 要求 **24.9+**，含同版本桌面应用。没有声称兼容未测试的 alpha。桌面版可直接在应用的插件管理中安装/更新并启用本仓库，不要求另装命令行版 DSH；更新后确认插件版本 **0.5.0**，重新加载插件或空闲时重启应用后开新会话。若 `/` 列表仍只有旧名，说明旧插件/会话目录缓存尚未刷新。
 
 命令行版按 [DeepSeek 官方说明](https://github.com/deepseek-ai/deepseek-harness) 安装。下文命令是可选的命令行安装路径。
 
-### 1. 云端识别/检索：安装CLI并登录自己的账号
+### 1. 云端识别/检索：安装 CLI 并登录自己的账号
 
 ```sh
-python3 -m pip install -U 'guwenzi-tools>=0.7.0'
+python3 -m pip install -U 'guwenzi-tools>=0.9.0'
 guwenzi-tools login
 guwenzi-tools doctor --quick
 ```
@@ -39,7 +39,7 @@ guwenzi-tools doctor --quick
 例如你使用网页版的 `web` profile：
 
 ```sh
-dsh plugin --profile web add github:Open-Glyph/OpenGlyph-DeepSeek-Harness#v0.4.0
+dsh plugin --profile web add github:Open-Glyph/OpenGlyph-DeepSeek-Harness#v0.5.0
 dsh web
 ```
 
@@ -178,3 +178,5 @@ npm run pack:check
 合成等待中断时，先用 `gwz_resume(job_id=回执编号)` 查询同一任务，再将其 `full_json` 作为 `composition_file` 传给 `gwz_latex_ocr`，不会重新合成；需求与回执不一致会明确拒绝。
 
 缺依赖先 latex_setup。若 TeX 正文字体尚未缓存，给 text_font 指定工作文件夹里的 OTF/TTF。缺形、合成不全或暂不支持的 Unicode 变体选择序列均明确报错。第二候选不自动改正文，GW/IDS 的 PDF ActualText 保留原标记供复制，TXT/JSON 是无损记录。排印不等于 OCR 读法或原形已经核定。
+
+开发版原形字链路：`gwz_ocr(character_details=true, retrieval_threshold=0.7, top_k=8)` 提供检测框、未校准分数及候选；`gwz_glyph_clean` 仅删除显式选定噪点，`gwz_glyph_make_font` 保存原形并生成字体、返回实际字体比较及私人检索状态。网页核对 JSON 可直接交给 `gwz_latex_ocr`，复用身份/cmap/hash 已检查的原形字体，再调用 `gwz_latex_compile`。检测缺框、字体差异和未核定读法都明确保留。此处为开发版能力，生产环境以实时接口为准。

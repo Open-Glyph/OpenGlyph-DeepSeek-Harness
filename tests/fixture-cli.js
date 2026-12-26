@@ -32,6 +32,11 @@ const resultFor=tool=>{
     otf_asset:assets.font,ttf_asset:assets.font,mapping_asset:assets.mapping,text_asset:assets.text,word_sample_asset:assets.word,bundle_asset:assets.zip,
     visual_acceptance:{status:'not_checked'},deliverable_as_verified:false}}
   if(tool==='glyph_detect')return {candidate_count:1,source_size_px:[1,1],candidates:[{candidate_id:'c1',bbox_px:[0,0,1,1],asset:assets.png}],contact_sheets:[{contact_sheet_asset:assets.png}]}
+  if(tool==='glyph_clean')return {source_asset:assets.png,asset:assets.png,cleaned_asset:assets.png,overlay_asset:assets.png,
+    components:[{component_id:'c0001',bbox_px:[0,0,1,1],ink_pixels:1}],removed_components:[],
+    removed_ink_pixels:0,cleanup_equivalence_verified:false,strokes_generated:false,automatic_component_removal:false}
+  if(tool==='glyph_make_font')return {...resultFor('glyph_compose'),code:'gwz:sha256:'+'c'.repeat(64),
+    source_font_recovered:false,search_index:{status:'ready'},source_asset:assets.png}
   return {ok:true,content_verified:false}
 }
 if(command==='tools')answer({ok:true,result:source})
@@ -45,10 +50,58 @@ else if(command==='upload'){
     second_options:args.includes('--second-options'),text:'𤪷<gw:ebag_s093-073><ids>⿱艹⿰日月</ids>',
     complete:true,lines:[],skipped_regions:[],model:{bundle_id:'fixture'},
     machine_reading:true,reading_verified:false}
+  await appendFile(join(process.cwd(),'.fixture-ocr-argv.jsonl'),JSON.stringify(args)+'\n')
+  if(args.includes('--character-details'))Object.assign(result,{character_details:true,
+    retrieval_threshold:args.includes('--retrieval-threshold')?Number(args[args.indexOf('--retrieval-threshold')+1]):null,
+    top_k:args.includes('--top-k')?Number(args[args.indexOf('--top-k')+1]):8,
+    characters:[{unit_id:'l1.u1',text:'𤪷',score:.2,bbox_px:[0,0,1,1],asset:assets.png,
+      retrieval:{candidates:[{candidate_id:'c1',score:.8,asset:assets.png}]}}],
+    detection:{source_asset_id:assets.png.asset_id,source_size_px:[1,1],candidate_count:1}})
   const envelope={ok:true,job_id:'j'+'a'.repeat(32),status:'complete',result}
   const text=join(output,'text.txt'),json=join(output,'result.json')
   await writeFile(text,result.text);await writeFile(json,JSON.stringify(envelope))
   answer({ok:true,result:{job_id:envelope.job_id,status:'complete',ok:true,files:{text,result:json}}})
+}else if(command==='omni'){
+  const output=args[args.indexOf('--output')+1]
+  if(!args.includes('--resume')&&!args.includes('--asset-id'))await readFile(args[0])
+  await mkdir(output,{recursive:true})
+  const mode=args.includes('--mode')?args[args.indexOf('--mode')+1]:'fast'
+  const result={source_asset_id:assets.png.asset_id,mode,mode_id:mode==='thorough'?'V2_Thorough_MaxSynergy_B3':'V2_Fast_CleanGated_B1',
+    text:'山<ids>⿺电眉</ids>',raw_text:'山<ids>⿺电眉</ids>',complete:true,
+    model:{repo:'OpenGlyph/OpenGlyph-Omni-2',revision:'64f8448f'},
+    size_px:[100,100],coordinate_space:'oriented_page_pixels',exif_orientation:1,
+    glyphs:[{text:'山',line_id:0,bbox_px:[10,10,40,40]},{text:'<ids>⿺电眉</ids>',line_id:0,bbox_px:[50,10,90,40]}],
+    detections:[{bbox_px:[10,10,40,40],score:.99},{bbox_px:[50,10,90,40],score:.97}],
+    alignment:{schema:'openglyph.context_alignment.v1',confidence:0.7,reader_to_detection:{'0':0,'1':1},
+      pairs:[{slot:0,detection:0,confidence:0.98},{slot:1,detection:1,confidence:0.93}]},
+    denoised_asset:assets.png,machine_reading:true,reading_verified:false}
+  const envelope={ok:true,job_id:'j'+'b'.repeat(32),status:'complete',result}
+  await writeFile(join(output,'text.txt'),result.text)
+  await writeFile(join(output,'raw_text.txt'),result.raw_text)
+  await writeFile(join(output,'denoised.png'),image)
+  await writeFile(join(output,'result.json'),JSON.stringify(envelope))
+  answer(envelope)
+}else if(command==='agent'&&args[0]==='review'){
+  const srcPath=args[1],output=args[args.indexOf('--output')+1]
+  await readFile(srcPath)
+  await mkdir(output,{recursive:true})
+  const reviewFile=join(output,'review.json')
+  const cropsFile=join(output,'crops.json')
+  const hasImg=args.includes('--image')
+  let localCrop=null
+  if(hasImg){
+    await mkdir(join(output,'local'),{recursive:true})
+    await writeFile(join(output,'local','unit-00000.png'),image)
+    localCrop={file:'local/unit-00000.png',sha256:sha(image),size_px:[1,1]}
+  }
+  const index={source_ref:'sha256:'+'a'.repeat(64),ocr_status:'complete',warnings:[],
+    unit_count:2,matched_detection_count:2,unmatched_unit_count:0,reader_box_overlap_count:0,
+    local_crop_count:hasImg?1:0,pending_crop_count:1,pending_search_count:0,
+    units:[{source_ref:'sha256:'+'a'.repeat(64)+'#/glyphs/0',machine_reading:'山',review_reasons:['selected_for_review'],
+      detection:{detection_index:0,mapping:'context_alignment',position_verified:false},...(localCrop?{local_crop:localCrop}:{})}]}
+  await writeFile(reviewFile,JSON.stringify(index))
+  await writeFile(cropsFile,JSON.stringify({items:[{asset_id:assets.png.asset_id,bbox_px:[10,10,40,40]}]}))
+  answer({ok:true,result:{...index,files:{review:reviewFile,crops:cropsFile}}})
 }else if(command==='call'){
   let stdin='';for await(const chunk of process.stdin)stdin+=chunk
   const arguments_=JSON.parse(stdin)

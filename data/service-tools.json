@@ -637,6 +637,23 @@
             ],
             "default": null,
             "title": "Expand Search Id"
+          },
+          "registered_asset_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional private glyph library: explicitly authorized original assets only; never a global user gallery",
+            "title": "Registered Asset Ids"
           }
         },
         "title": "GlyphSearch",
@@ -686,19 +703,115 @@
     },
     {
       "name": "glyph_register",
-      "description": "Save unresolved original image as gwz:sha256:<bytes hash>; never invent a Unicode reading.",
+      "description": "Save unresolved original image as gwz:sha256:<bytes hash>; optionally index for search in an explicitly authorized private library. Never invent a Unicode reading.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
           "asset_id": {
             "title": "Asset Id",
             "type": "string"
+          },
+          "index_for_search": {
+            "default": false,
+            "title": "Index For Search",
+            "type": "boolean"
           }
         },
         "required": [
           "asset_id"
         ],
-        "title": "AssetInput",
+        "title": "GlyphRegister",
+        "type": "object"
+      }
+    },
+    {
+      "name": "glyph_clean",
+      "description": "Reversible thresholded glyph cleanup with numbered components. Removes only explicitly selected components; retains original pixels and provenance. No generated strokes or automatic noise deletion.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "threshold": {
+            "default": 160,
+            "maximum": 254,
+            "minimum": 1,
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "remove_components": {
+            "description": "Explicit component IDs from a prior unchanged cleanup analysis; detached dots are never removed automatically",
+            "items": {
+              "type": "string"
+            },
+            "title": "Remove Components",
+            "type": "array"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "title": "GlyphClean",
+        "type": "object"
+      }
+    },
+    {
+      "name": "glyph_make_font",
+      "description": "Preserve an unresolved original glyph and optional cleanup, trace the explicit ink mask into actual OTF/TTF outlines, mapping, Word and OpenGlyph-LaTeX bundle; compare final font to original and optionally index it for private retrieval. No automatic reading, stroke invention, font recovery or public sharing.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "cleaned_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional separately registered cleanup; original source and identity are always kept",
+            "title": "Cleaned Asset Id"
+          },
+          "threshold": {
+            "default": 160,
+            "maximum": 254,
+            "minimum": 1,
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "unicode_codepoint": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unicode Codepoint"
+          },
+          "index_for_search": {
+            "default": true,
+            "title": "Index For Search",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "title": "GlyphMakeFont",
         "type": "object"
       }
     },
@@ -868,6 +981,49 @@
             "description": "beside each line, the other reading of every place that has one",
             "title": "Second Options",
             "type": "boolean"
+          },
+          "character_details": {
+            "default": false,
+            "title": "Character Details",
+            "type": "boolean"
+          },
+          "retrieval_threshold": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Uncalibrated reader token score threshold; retrieves only, never replaces text",
+            "title": "Retrieval Threshold"
+          },
+          "top_k": {
+            "default": 8,
+            "maximum": 64,
+            "minimum": 1,
+            "title": "Top K",
+            "type": "integer"
+          },
+          "registered_asset_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Registered Asset Ids"
           }
         },
         "required": [

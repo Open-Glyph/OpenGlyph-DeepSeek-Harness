@@ -45,6 +45,10 @@ export function validator(schema) {
 export function validateCall(tool,args) {
   const present=(value,key)=>value[key]!==undefined&&value[key]!==null
   if(tool==='text_read'&&args.layout==='page'&&args.second_options)throw new Error('第二候选只在逐行识别中可用。')
+  if(tool==='text_read'){
+    if(args.layout==='page'&&(args.character_details||present(args,'retrieval_threshold')))throw new Error('逐字信息与候选检索只在逐行识别中可用。')
+    if(present(args,'retrieval_threshold')&&!args.character_details)throw new Error('候选检索阈值需要 character_details。')
+  }
   if(tool==='glyph_compose') {
     const one=(value,batch=false)=>{
       const selectors=['glyph','ids','structure','program','proposal_id',...(batch?['items']:[])]

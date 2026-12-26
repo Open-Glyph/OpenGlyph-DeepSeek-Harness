@@ -1,16 +1,17 @@
 """OCR-to-font project handoff; remote work uses the ordinary account client."""
 from __future__ import annotations
+
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
 import subprocess
 import zipfile
+from pathlib import Path, PurePosixPath
 
-from .ocr_markup import ALIAS, load_ocr, render, requirements
+from .ocr_markup import ALIAS, GLYPH_CODE, load_ocr, render, requirements
 
 
 def dump(path, value):
@@ -46,10 +47,43 @@ def plan(source, text_font=None):
     font = find_text_font(text_font)
     with TTFont(font) as face:
         coverage = set(face.getBestCmap() or {})
+    needed = requirements(text, coverage)
+    required_keys = {row['key'] for row in needed}
+    fonts = {}
+    decisions = result.get('review_decisions', {})
+    if not isinstance(decisions, dict):
+        raise ValueError('Review decisions must be an object')
+    for decision in decisions.values():
+        if not isinstance(decision, dict):
+            raise ValueError('Review decision must be an object')
+        glyph = decision.get('new_glyph') or {}
+        if not isinstance(glyph, dict) or not isinstance(glyph.get('print_font', {}), dict):
+            raise ValueError('Review glyph and print font must be objects')
+        code, pack = glyph.get('code'), glyph.get('print_font', {})
+        if not isinstance(code, str) or code not in required_keys or pack.get('status') != 'ready':
+            continue
+        rows, bundle = pack.get('latex_aliases', []), pack.get('bundle_asset', {})
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise ValueError('Review font aliases must be an array of objects')
+        if not isinstance(bundle, dict):
+            raise ValueError('Review font bundle asset must be an object')
+        aliases = [row.get('alias') for row in rows if row.get('code') == code]
+        asset = bundle.get('asset_id', '')
+        if (not GLYPH_CODE.fullmatch(code) or len(aliases) != 1
+                or not isinstance(aliases[0], str) or not ALIAS.fullmatch(aliases[0])):
+            raise ValueError('Review font has an invalid glyph identity or alias')
+        if not isinstance(asset, str) or not re.fullmatch(r'asset:[a-f0-9]{64}', asset):
+            raise ValueError('Review font has no immutable bundle asset')
+        binding = {'key': code, 'alias': aliases[0], 'bundle_asset_id': asset,
+                   'raster_tracing_used': bool(pack.get('raster_tracing_used'))}
+        if code in fonts and fonts[code] != binding:
+            raise ValueError('One source glyph has conflicting font versions; choose one explicitly')
+        fonts[code] = binding
     return {'schema': 'openglyph.ocr-plan.v1', 'source_sha256': digest,
             'source': str(Path(source).resolve()), 'text': text,
             'text_font': str(font), 'text_font_sha256': hashlib.sha256(font.read_bytes()).hexdigest(),
-            'requirements': requirements(text, coverage),
+            'requirements': needed, 'glyph_fonts': list(fonts.values()),
+            'text_origin': result.get('text_origin', 'machine'),
             'reading_verified': False, 'unicode_normalization': None}
 
 
@@ -80,8 +114,9 @@ def unpack(source, destination):
                     shutil.copyfileobj(source_file, out)
 
 
-def check_aliases(folder, aliases):
+def check_aliases(folder, aliases, bindings=()):
     from fontTools.ttLib import TTFont
+
     from .project import identifier
     catalog = (folder / 'catalog.tex').read_text(encoding='utf-8')
     fonts = dict(re.findall(r'\\OpenGlyphDeclareFont\{([^}]+)\}\{([^}]+)\}', catalog))
@@ -98,6 +133,24 @@ def check_aliases(folder, aliases):
         with TTFont(folder / filename) as face:
             if cp not in (face.getBestCmap() or {}):
                 raise ValueError('Bundle font is missing codepoint for ' + alias)
+    if bindings:
+        mapping = json.loads((folder / 'mapping.json').read_text(encoding='utf-8'))
+        if mapping.get('schema') != 'guwenzi.font-map.v1':
+            raise ValueError('Unsupported source-glyph font mapping')
+        for binding in bindings:
+            alias, code = binding['alias'], binding['key']
+            if alias not in aliases or not GLYPH_CODE.fullmatch(code):
+                raise ValueError('Source-glyph binding is not declared by the bundle')
+            namespace, cp = rows[alias]
+            filename = fonts[namespace]
+            if hashlib.sha256((folder / filename).read_bytes()).hexdigest() != mapping.get('font_sha256'):
+                raise ValueError('Source-glyph font hash differs from its mapping')
+            glyphs = [row for row in mapping.get('glyphs', []) if row.get('code') == code]
+            if len(glyphs) != 1 or glyphs[0].get('codepoint') != cp:
+                raise ValueError('Source-glyph identity differs from its LaTeX alias')
+            with TTFont(folder / filename) as face:
+                if (face.getBestCmap() or {}).get(cp) != glyphs[0].get('glyph_name'):
+                    raise ValueError('Source-glyph cmap differs from its mapping')
 
 
 def build(root, source, output, resolution=None, text_font=None, expected_plan=None):
@@ -115,14 +168,22 @@ def build(root, source, output, resolution=None, text_font=None, expected_plan=N
     output.mkdir(parents=True, exist_ok=True)
     loads = []
     declared = set()
+    bound = {}
     for i, bundle in enumerate(resolution.get('bundles', [])):
         folder = output / ('font-' + str(i))
         unpack(bundle['path'], folder)
-        check_aliases(folder, bundle['aliases'])
+        check_aliases(folder, bundle['aliases'], bundle.get('bindings', []))
+        for row in bundle.get('bindings', []):
+            if row['key'] in bound and bound[row['key']] != row['alias']:
+                raise ValueError('Source glyph has conflicting font aliases')
+            bound[row['key']] = row['alias']
         declared.update(bundle['aliases'])
         loads.append(r'\OpenGlyphLoad{' + folder.name + '}')
     if set(resolution['aliases'].values()) - declared:
         raise ValueError('Some OCR aliases have no checked font bundle')
+    for row in current['requirements']:
+        if row['key'].startswith('gwz:sha256:') and bound.get(row['key']) != resolution['aliases'][row['key']]:
+            raise ValueError('Source-glyph alias has no checked identity binding')
     font_name = 'text-font' + Path(current['text_font']).suffix.lower()
     shutil.copyfile(current['text_font'], output / font_name)
     shutil.copyfile(Path(root) / 'openglyph.sty', output / 'openglyph.sty')
@@ -141,7 +202,8 @@ def build(root, source, output, resolution=None, text_font=None, expected_plan=N
     report = {**current, 'schema': 'openglyph.ocr-project.v1', 'references': refs,
               'aliases': resolution['aliases'], 'project_dir': str(output), 'tex_file': str(output / 'main.tex'),
               'font_coverage_checked': True, 'source_equivalence_verified': False,
-              'second_options_in_main_text': False, 'raster_glyphs_used': False}
+              'second_options_in_main_text': False,
+              'raster_glyphs_used': any(row.get('raster_tracing_used') for row in current['glyph_fonts'])}
     dump(output / 'ocr-manifest.json', report)
     return report
 
@@ -158,9 +220,24 @@ def remote_resolution(client, current, work):
     else:
         state = {'endpoint': client.endpoint, 'plan': current}
         dump(state_file, state)
-    needed = current['requirements']
+    resolution = {'bundles': [], 'aliases': {}}
+    fonts = current.get('glyph_fonts', [])
+    for asset_id in dict.fromkeys(row['bundle_asset_id'] for row in fonts):
+        bindings = [row for row in fonts if row['bundle_asset_id'] == asset_id]
+        bundle = work / ('source-' + asset_id[6:] + '.zip')
+        if not bundle.exists():
+            client.download(asset_id, bundle)
+        if hashlib.sha256(bundle.read_bytes()).hexdigest() != asset_id[6:]:
+            raise ValueError('Downloaded source-glyph bundle hash mismatch')
+        resolution['aliases'].update({row['key']: row['alias'] for row in bindings})
+        resolution['bundles'].append({'path': str(bundle.resolve()),
+            'aliases': sorted({row['alias'] for row in bindings}), 'bindings': bindings})
+    needed = [row for row in current['requirements'] if row['key'] not in resolution['aliases']]
+    if any('arguments' not in row for row in needed):
+        raise ValueError('Source glyph has no bound font; export review JSON with its generated font, or supply --resolution')
     if not needed:
-        return {'bundles': [], 'aliases': {}}
+        dump(work / 'resolution.json', resolution)
+        return resolution
     if 'job_id' not in state:
         if state.get('pending'):
             raise ValueError('Composition acceptance unknown; inspect CLI receipts before any new submission')
@@ -182,6 +259,7 @@ def remote_resolution(client, current, work):
     aliases = {needed[row['index']]['key']: codes[row['result']['gwz_code']] for row in rows}
     bundle = work / 'font-bundle.zip'
     client.download(pack['bundle_asset']['asset_id'], bundle)
-    resolution = {'aliases': aliases, 'bundles': [{'path': str(bundle.resolve()), 'aliases': sorted(set(aliases.values()))}]}
+    resolution['aliases'].update(aliases)
+    resolution['bundles'].append({'path': str(bundle.resolve()), 'aliases': sorted(set(aliases.values()))})
     dump(work / 'resolution.json', resolution)
     return resolution

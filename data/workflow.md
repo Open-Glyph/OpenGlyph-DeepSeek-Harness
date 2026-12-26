@@ -19,7 +19,11 @@
 拿不准某个工具的输入和输出时，先调用 gwz_catalog(tool_name="glyph_compose" 等)；每个原子工具本身也有完整参数、用途和返回字段说明。登录由用户在终端操作，不索取密码或 API Key。
 
 
-## OpenGlyph-OCR-IDS 识别与排印
+## OpenGlyph-Omni-2 整页识别与本地工作台
+
+整页古籍/论文扫描图优先用 `gwz_omni`（`OpenGlyph-Omni-2`，`mode="fast"|"thorough"`，中断用 `gwz_omni_resume`），一次返回整页原文（保留 `<ids>`/`<gw:>`）、独立 `detections`、上下文对齐头 `alignment` 和去噪图。随后用 `gwz_agent_review` 离线结合几何锚点与上下文对齐配对检测框、生成本地裁片或 `crops.json`，不能按数组顺序硬配 `glyphs` 与 `detections`。需要人工可视化调框、看虚线 OCR 粗定位参考、切换「排印字形 / 原始标记」或重裁字图时，引导用户在终端运行本机离线工作台 `guwenzi-tools review-ui <omni目录>`；已有校订稿需离线预览排印与导出 Word/HTML 时可用 `guwenzi-tools workbench` / `typeset`。
+
+## OpenGlyph-OCR-IDS 逐行识别与排印
 
 需要机器识别初稿时，先检查实时工具中有 `text_read`。外部 CLI 0.7+ 可直接：
 
@@ -34,3 +38,5 @@ guwenzi-tools ocr --resume --output outputs/ocr
 OpenGlyph-LaTeX 0.3+ 的 `python scripts/openglyph.py ocr outputs/ocr/result.json --remote -o outputs/paper` 会通过当前账号合成所需字形，检查正文字体覆盖，并输出字体、别名、原始文字、`main.tex` 和 `body.tex`。普通正文缺字时按原 Unicode 码位补齐；不支持的精确字形/选择符必须明确报出，不能静默换字。依赖 `guwenzi-tools` 和 `fonttools`，TeX 字体首次未缓存时传 `--text-font` 指定 OTF/TTF。随后真实编译 `main.tex`，检查缺字、嵌入字体和原图差异。PDF 中无编码字的复制内容用 ActualText 保留原 GW/IDS 标记，仍需随附字体与映射。
 
 DeepSeek Harness 使用 `gwz_open(kind=image)` → `gwz_text_read` → `gwz_latex_ocr(source_file=full_json, project_dir=新目录)` → `gwz_latex_compile`；不要求用户手工粘贴每个标记。网站托管沙箱仍按实际暴露工具操作，不能安装 CLI 或绕过既有坐标/台账流程。
+
+无合适候选的原形字：先 `gwz_glyph_clean` 查看编号部件，再显式指定噪点；`gwz_glyph_make_font` 保留原图、生成轮廓字体并返回实际字体差异与私人索引状态。它不是学术释读或原字库恢复。逐行 OCR 可传 `character_details=true`、`retrieval_threshold`、`top_k`；阈值仅检索，不自动改文，缺框要保留。网页核对 JSON 中的 `⟦gwz:sha256:…⟧` 复用已经绑定的原形字体，可直接交给 `gwz_latex_ocr` 再编译；只有标记缺绑定时明确报错。

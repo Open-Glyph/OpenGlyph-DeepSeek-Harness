@@ -75,7 +75,15 @@ glyph_compose 的 print_font.status=ready 才有可下载字体；把 glyphs[].c
 gwz_transcribe 只保存已经读出的分段文本。竖排阅读顺序与原形/隶定的逐字对应另用 reading_plan 保存，不能以行数或位置相近取代字形核对。完整候选保存在 full_json；列表或图片有 next_offset 时，用 gwz_evidence 继续看。
 
 
-## OpenGlyph-OCR-IDS 识别与排印
+## OpenGlyph-Omni-2 整页识别、对齐与本地工作台
+
+整页古籍或论文扫描页优先使用 **`gwz_omni`**（调用 `OpenGlyph-Omni-2`，默认 `mode="fast"`，精读用 `mode="thorough"`，中断恢复用 `gwz_omni_resume`）。它一次返回带 `<ids>`/`<gw:>` 标记的整页原文、独立检测框 `detections`、上下文对齐头 `alignment`（`openglyph.context_alignment.v1`）与去噪图 `denoised.png`。
+
+- **离线对齐与本地裁片（`gwz_agent_review`）**：拿 `gwz_omni` 的 `full_json` 调用 `gwz_agent_review`（有原图时传 `image`），自动按**几何锚点 + Omni-2 上下文对齐头（`cli_plus_context`）**配对独立检测框，输出 `review.json`、本地无损裁片和远端补裁清单 `crops.json`。未获人工核对前仍保留 `position_verified: false`，不可按数组下标硬配 `glyphs` 与 `detections`。
+- **本地可视化校对与调框（`guwenzi-tools review-ui`）**：当存在未对齐/重叠字框、需要人工拖框调框或核对疑字时，可引导用户在终端启动离线本机工作台 `guwenzi-tools review-ui <omni目录或result.json> [--image page.png]`（纯回环 `127.0.0.1`、不上传原件、不自动发 DINO）。工作台支持点击校对字青蓝高亮对应检测框、未对齐字以虚线标示 OCR 粗定位参考并一键建框绑定、最新 6 阶段 `han_engine` 渲染真形与「排印字形 / 原始标记」一键切换，并导出重裁 `crops/*.png` 与可直接排印的 `reviewed_result.json` / `text.txt`。
+- **本地排印工作台（`guwenzi-tools workbench` / `typeset`）**：已有校订稿或 `reviewed_result.json` 需快速离线预览与导出 Word/HTML/PDF 字体包时，可使用 `guwenzi-tools workbench` 或 `typeset`；需要完整论文 LaTeX 编译时继续走下方 `gwz_latex_ocr` → `gwz_latex_compile`。
+
+## OpenGlyph-OCR-IDS 逐行识别与排印
 
 需要机器识别初稿时，先检查实时工具中有 `text_read`。外部 CLI 0.7+ 可直接：
 
@@ -85,8 +93,12 @@ guwenzi-tools ocr input.png --layout lines --second-options --output outputs/ocr
 guwenzi-tools ocr --resume --output outputs/ocr
 ```
 
+开发版逐行核对可加 `--character-details --retrieval-threshold 0.7 --top-k 8`。分数是未校准的模型分数，不等于识别正确率；阈值仅触发检索，不自动替换主文。检查返回的 `characters`、检测框与缺框，候选需看图选择。无合适候选时可用通用 `call glyph_clean --json @request.json` 检查编号部件，仅显式移除已确认噪点，再 `call glyph_make_font --json @request.json` 生成原形字体、实际字体差异与私人索引；请求字段按实时 schema，源图始终保留。使用私人原形检索时显式传 CLI 的 `--registered-asset` 或接口的 `registered_asset_ids`，不把用户字图公开到全局字库。
+
 `result.json` 保留完整回执、原图框、逐行文字、备选与模型版本，`text.txt` 是原始标记文本。正文的普通 Unicode、`<gw:精确名称>`、`<ids>嵌套结构</ids>` 必须保留，不输出模型内部 token 编号，不删标签、不做 Unicode 规范化或繁简转换，不将第二候选自动替换正文。`complete=false` 表示未完整识别；机器初稿不等于学术核定。
 
 OpenGlyph-LaTeX 0.3+ 的 `python scripts/openglyph.py ocr outputs/ocr/result.json --remote -o outputs/paper` 会通过当前账号合成所需字形，检查正文字体覆盖，并输出字体、别名、原始文字、`main.tex` 和 `body.tex`。普通正文缺字时按原 Unicode 码位补齐；不支持的精确字形/选择符必须明确报出，不能静默换字。依赖 `guwenzi-tools` 和 `fonttools`，TeX 字体首次未缓存时传 `--text-font` 指定 OTF/TTF。随后真实编译 `main.tex`，检查缺字、嵌入字体和原图差异。PDF 中无编码字的复制内容用 ActualText 保留原 GW/IDS 标记，仍需随附字体与映射。
+
+开发版支持网页下载的 `openglyph-ocr-review.json`：用它代替 `result.json`，优先排印导出的人工校订稿，同时保留模型原文、候选与字框。找不到候选的原形字先生成字体、插入校订稿；`⟦gwz:sha256:…⟧` 随 JSON 绑定已有字体包，CLI 与 Harness 只下载复用并核对包哈希、身份和 cmap，不重新猜造。多个单字字体即使都用 U+E000，也通过独立别名排印。裸标记缺字体绑定必须报错；PDF 复制时保留原标记。字体可排印、原图差异验收和学术释读是三项独立结果；需要人工核对的差异不能宣称已通过。使用前核对所装版本是否支持 review JSON。
 
 DeepSeek Harness 使用 `gwz_open(kind=image)` → `gwz_text_read` → `gwz_latex_ocr(source_file=full_json, project_dir=新目录)` → `gwz_latex_compile`；不要求用户手工粘贴每个标记。网站托管沙箱仍按实际暴露工具操作，不能安装 CLI 或绕过既有坐标/台账流程。

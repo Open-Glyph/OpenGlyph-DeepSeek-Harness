@@ -210,7 +210,7 @@
 
 ## gwz_glyph_search：DINO 全图库字形检索
 
-对生僻、争议或不熟悉字形检索相似原图。支持 asset_id 或 asset_ids。适合查来源和异体；若目标是可编辑底字/部件，优先用 gwz_glyph_template_search。相似度不等于识字概率。
+对生僻、争议或不熟悉字形检索相似原图。支持 asset_id 或 asset_ids。适合查来源和异体；若目标是可编辑底字/部件，优先用 gwz_glyph_template_search。相似度不等于识字概率。 可用 registered_asset_ids 加入当前用户已登记的原形资产，不读取其他用户的私人字图。
 
 返回：search_id、candidates[].candidate_id、候选 asset_id 和图像、score；标签未揭示、身份未确认。
 
@@ -220,6 +220,7 @@
 | `asset_ids` | array / null | 否 | null |
 | `top_k` | integer | 否 | 8 |
 | `expand_search_id` | string / null | 否 | null |
+| `registered_asset_ids` | array / null | 否 | null；Optional private glyph library: explicitly authorized original assets only; never a global user gallery |
 
 调用参数示例：
 
@@ -276,13 +277,14 @@
 
 ## gwz_glyph_register：保存没有匹配的原字图
 
-为原字图登记稳定 gwz:sha256 身份，以便比较和追踪。它不是造字、不会生成可打字字体；需要排印时继续走模板检索和 glyph_compose。
+为原字图登记稳定 gwz:sha256 身份，以便比较和追踪。它不是造字、不会生成可打字字体；原形保留用 glyph_make_font，结构重建用 glyph_compose。
 
 返回：基于原始字节的稳定 gwz 代码和未释读状态。
 
 | 参数 | 类型 | 必填 | 默认/说明 |
 |---|---|---|---|
 | `asset_id` | string | 是 |  |
+| `index_for_search` | boolean | 否 | false |
 
 调用参数示例：
 
@@ -292,7 +294,57 @@
 }
 ```
 
-后续工具：`gwz_glyph_template_search`、`gwz_glyph_compose`。
+后续工具：`gwz_glyph_clean`、`gwz_glyph_make_font`、`gwz_glyph_compose`。
+
+## gwz_glyph_clean：检查原字图并显式去噪
+
+先查看原图及编号连通部件，只删除明确选择的噪点；离散点可能是笔画，不按大小自动删除，不生成猜测笔画。
+
+返回：原图、cleaned_asset、部件编号图、components、删除记录与未核对状态；原始像素始终保留。
+
+| 参数 | 类型 | 必填 | 默认/说明 |
+|---|---|---|---|
+| `asset_id` | string | 是 |  |
+| `threshold` | integer | 否 | 160 |
+| `remove_components` | array | 否 | Explicit component IDs from a prior unchanged cleanup analysis; detached dots are never removed automatically |
+
+调用参数示例：
+
+```json
+{
+  "asset_id": "原始单字 asset_id",
+  "threshold": 160,
+  "remove_components": []
+}
+```
+
+后续工具：`gwz_glyph_clean`、`gwz_glyph_make_font`。
+
+## gwz_glyph_make_font：把未知原形字保存为字体并加入私人检索
+
+在无合适候选时将原字图或已确认的去噪结果转为真实轮廓字体，保留稳定 gwz 身份、原图和最终字体差异；不猜读法、不自动复原原字库。
+
+返回：code、print_font（OTF/TTF、mapping、Word、LaTeX 包、visual_acceptance）、search_index 私人检索状态；仍是待核对稿。
+
+| 参数 | 类型 | 必填 | 默认/说明 |
+|---|---|---|---|
+| `asset_id` | string | 是 |  |
+| `cleaned_asset_id` | string / null | 否 | null；Optional separately registered cleanup; original source and identity are always kept |
+| `threshold` | integer | 否 | 160 |
+| `unicode_codepoint` | integer / string / null | 否 | null |
+| `index_for_search` | boolean | 否 | true |
+
+调用参数示例：
+
+```json
+{
+  "asset_id": "原始单字 asset_id",
+  "threshold": 160,
+  "index_for_search": true
+}
+```
+
+后续工具：`gwz_deliver`、`gwz_glyph_verify`、`gwz_glyph_search`。
 
 ## gwz_transcribe：保存已经阅读的释文
 
@@ -351,9 +403,9 @@
 
 ## gwz_text_read：OpenGlyph-OCR-IDS图片识别
 
-对已登记的图片调用OCR推理。默认layout=lines按版面与投影切行，竖排writing_mode=vertical-rl；page整面读目前不支持IDS拼写器和第二候选。second_options只附带备选，不替换主文。Unicode、<gw:名称>、<ids>嵌套IDS</ids>逐字保留，不能转成模型token编号、删标记或繁简转换。返回机器初稿，需校对。
+对已登记的图片调用OCR推理。默认layout=lines按版面与投影切行，竖排writing_mode=vertical-rl；page整面读目前不支持IDS拼写器和第二候选。second_options只附带备选，不替换主文。Unicode、<gw:名称>、<ids>嵌套IDS</ids>逐字保留，不能转成模型token编号、删标记或繁简转换。返回机器初稿，需校对。 逐行可开 character_details 返回逐字观察与检测框；retrieval_threshold 只触发低分字及未识原形的候选检索，不自动替换正文。
 
-返回：text、complete、lines（原图框/顺序/文字/可选第二候选）、skipped_regions、模型版本与未核定状态；没有逐字置信度。full_json可直接交给gwz_latex_ocr。
+返回：text、complete、lines（原图框/顺序/文字/可选第二候选）、skipped_regions、模型版本与未核定状态。启用 character_details 时另有 characters、detection、未校准 reader 分数、可靠配框或明确缺框、可选 DINO top-k；分数不是正确率，检索相似度不是释读概率。full_json 可交给 gwz_latex_ocr。
 
 | 参数 | 类型 | 必填 | 默认/说明 |
 |---|---|---|---|
@@ -361,6 +413,10 @@
 | `layout` | string | 否 | "lines"；lines: DocLayout-YOLO regions, projection lines within the text regions, each line read; page: the whole picture read at once (no IDS) |
 | `writing_mode` | string | 否 | "horizontal-tb" |
 | `second_options` | boolean | 否 | false；beside each line, the other reading of every place that has one |
+| `character_details` | boolean | 否 | false |
+| `retrieval_threshold` | number / null | 否 | null；Uncalibrated reader token score threshold; retrieves only, never replaces text |
+| `top_k` | integer | 否 | 8 |
+| `registered_asset_ids` | array / null | 否 | null |
 
 调用参数示例：
 
@@ -369,11 +425,14 @@
   "asset_id": "使用gwz_open(kind=image)返回的asset_id",
   "layout": "lines",
   "writing_mode": "horizontal-tb",
-  "second_options": true
+  "second_options": true,
+  "character_details": true,
+  "retrieval_threshold": 0.7,
+  "top_k": 8
 }
 ```
 
-后续工具：`gwz_latex_ocr`、`gwz_glyph_lookup`。
+后续工具：`gwz_glyph_select`、`gwz_glyph_clean`、`gwz_glyph_make_font`、`gwz_latex_ocr`。
 
 ## gwz_layout_analyze：可选版面建议（非默认流程）
 
@@ -537,8 +596,9 @@
 
 | 参数 | 必填 | 说明 |
 |---|---|---|
-| `source_file` | 是 | OCR工具返回的full_json路径，或本地TXT/JSON。 |
+| `source_file` | 是 | OCR工具返回的full_json路径、本地TXT/JSON，或网页下载的openglyph-ocr-review.json。核对JSON中的原形字字体会复用，私有字标记须带字体绑定。 |
 | `project_dir` | 是 | 新的论文项目目录，不能覆盖已有项目。 |
+| `composition_file` | 否 | 可选：之前glyph_compose或gwz_resume返回的full_json。必须对应本次所需字形，用于恢复排印而不重新合成。 |
 | `text_font` | 否 | 可选：普通正文OTF/TTF路径；默认查找TeX中的Fandol宋体。 |
 
 ### gwz_latex_setup：检查/准备本地排印环境

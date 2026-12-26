@@ -46,8 +46,27 @@ const helperSchemas={
     layout:{type:'string',enum:['lines','page'],default:'lines'},
     writing_mode:{type:'string',enum:['horizontal-tb','vertical-rl'],default:'horizontal-tb'},
     second_options:{type:'boolean',default:false},
+    character_details:{type:'boolean',default:false,description:'逐字观察、原图检测框与未校准模型分数；只适用于逐行识别。'},
+    retrieval_threshold:{type:'number',minimum:0,maximum:1,description:'低于此模型分数时检索候选；需要 character_details，不改写主文。'},
+    top_k:{type:'integer',minimum:1,maximum:64,default:8},
+    registered_asset_ids:{type:'array',items:{type:'string'},minItems:1,description:'本人已登记的原形字资产，加入私人候选检索。'},
     output_dir:string('可选：工作文件夹内的新回执目录，供中断后恢复。')},['image']),
   gwz_ocr_resume:object({output_dir:string('gwz_ocr 错误详情或回执返回的现有目录。')},['output_dir']),
+  gwz_omni:object({
+    image:string('用户指定的本地书页图片（与 asset_id 二选一）；不接受 PDF。'),
+    asset_id:{...string('已登记的页图 asset_id（与 image 二选一）。'),pattern:'^asset:[a-f0-9]{64}$'},
+    mode:{type:'string',enum:['fast','thorough'],default:'fast',description:'fast 为快速模式，thorough 为精读模式。'},
+    output_dir:string('可选：工作文件夹内的新回执目录，供中断后恢复或交给 guwenzi-tools review-ui。'),
+  }),
+  gwz_omni_resume:object({output_dir:string('gwz_omni 错误详情或回执返回的现有目录。')},['output_dir']),
+  gwz_agent_review:object({
+    source_file:string('gwz_omni 或 gwz_ocr 返回的 result.json 路径。'),
+    image:string('可选：与该页完全一致的原图路径，用于本地无损裁片核字。'),
+    units:{type:'array',items:{type:'integer',minimum:0},minItems:1,description:'可选：仅核对指定的零基字位下标列表。'},
+    crop_results:string('可选：批量裁切返回的 result.json，用于回填并规划 DINO 检索。'),
+    search_results:string('可选：批量 DINO 检索返回的 result.json，用于回填到原字位。'),
+    output_dir:string('可选：工作文件夹内的新核对输出目录。'),
+  },['source_file']),
   gwz_open:object({file:string('用户指定的本地文件路径，默认仅限当前工作文件夹。'),
     kind:{type:'string',enum:['document','image'],default:'document',description:'PDF/论文用 document；单独字图用 image。'}},['file']),
   gwz_resume:object({job_id:{...string('已经接受的真实任务编号；本工具只查询/等待，不会重新提交。'),pattern:'^j[a-f0-9]{32}$'},
@@ -115,6 +134,12 @@ export function apply(ctx,config) {
     (args,exec)=>controller.ocr(args,exec),'识别图片文字')
   register('gwz_ocr_resume','从已接受的OCR回执目录恢复，沿用原上传和任务，不重复POST。提交确认未知时先核对回执。',helperSchemas.gwz_ocr_resume,
     (args,exec)=>controller.ocr({...args,resume:true},exec),'恢复图片识别')
+  register('gwz_omni','用 OpenGlyph-Omni-2 对整页古籍或论文图做 OCR/IDS、独立检测框、上下文对齐（alignment）与去噪图输出。返回原始标记、完整 JSON 与去噪预览，可直接交给 gwz_agent_review、gwz_latex_ocr 或终端 guwenzi-tools review-ui。中断后用 gwz_omni_resume。',helperSchemas.gwz_omni,
+    (args,exec)=>controller.omni(args,exec),'Omni-2 整页识别')
+  register('gwz_omni_resume','从已接受的 Omni 回执目录恢复查询与下载，沿用原上传和任务编号，不重复提交。',helperSchemas.gwz_omni_resume,
+    (args,exec)=>controller.omni({...args,resume:true},exec),'恢复 Omni-2 整页识别')
+  register('gwz_agent_review','离线整理 Omni/OCR 回执：结合几何锚点与 Omni-2 上下文对齐头（cli_plus_context）配对独立检测框，输出 review.json、可选本地裁片和 crops.json/search.json；不发起远端推理。',helperSchemas.gwz_agent_review,
+    (args,exec)=>controller.agentReview(args,exec),'离线对齐与疑字索引')
   register('gwz_resume','按真实 job_id 恢复查询/等待。用于取消等待、掉线后的续接；不重复上传或 POST，不取消已接受的远端任务。',helperSchemas.gwz_resume,
     (args,exec)=>controller.resume({wait:true,...args},exec),'恢复已有任务')
   register('gwz_evidence','查看已有记录的后续候选/部件以及后续图页。原始 JSON 保留全部结果；按返回的 next_offset 继续，不把预览第一页当作完整结果。',helperSchemas.gwz_evidence,

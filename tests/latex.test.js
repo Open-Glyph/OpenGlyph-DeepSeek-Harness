@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { mkdtemp,writeFile,readFile,rm,access,cp } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -205,6 +206,50 @@ with zipfile.ZipFile(sys.argv[2],'w') as archive:
   await writeFile(join(root,'wrong.json'),JSON.stringify(record))
   const rejected=await call('gwz_latex_ocr',{source_file:'ocr.json',project_dir:'outputs/mismatch',composition_file:'wrong.json'})
   assert.equal(rejected.isError,true)
+})
+
+test('website review reuses two checked source fonts sharing E000 without composition',
+  {skip:!haveTectonic||!haveBuilder},async t=>{
+  const {root,ctx,call}=await setup(t)
+  const fixtures=JSON.parse(await run(python,[fileURLToPath(new URL('./review-fonts.py',import.meta.url)),root]))
+  await writeFile(join(root,'review.json'),JSON.stringify(fixtures.review))
+  const prior=ctx.subprocess.resolveExecutable.bind(ctx.subprocess)
+  ctx.subprocess.resolveExecutable=async command=>command==='guwenzi-tools'?process.execPath:prior(command)
+  const downloads=[]
+  ctx.subprocess.spawn=spec=>{
+    assert.ok(spec.argv.includes('asset'),'source fonts must be downloaded without composition')
+    const asset=spec.argv[spec.argv.indexOf('asset')+1]
+    assert.ok(fixtures.bundles[asset]);downloads.push(asset)
+    const target=spec.argv[spec.argv.indexOf('--output')+1]
+    const child=spawn(process.execPath,['-e',"const fs=require('fs');fs.copyFileSync(process.argv[1],process.argv[2]);console.log(JSON.stringify({ok:true,result:{path:process.argv[2]}}))",fixtures.bundles[asset],target])
+    return {stdout:child.stdout,stderr:child.stderr,done:new Promise((resolve,reject)=>{
+      child.on('error',reject);child.on('close',exitCode=>resolve({exitCode}))}),terminate:()=>child.kill()}
+  }
+  const imported=await call('gwz_latex_ocr',{source_file:'review.json',project_dir:'outputs/review-paper'})
+  assert.equal(imported.isError,false,JSON.stringify(imported))
+  assert.equal(downloads.length,2)
+  assert.deepEqual(imported.value.aliases,{[fixtures.codes[0]]:'source1:g1',[fixtures.codes[1]]:'source2:g1'})
+  assert.equal(imported.value.text_origin,'user_revision')
+  assert.equal(imported.value.raster_glyphs_used,true)
+  assert.equal(await readFile(join(imported.value.project_dir,'text.txt'),'utf8'),fixtures.review.text)
+  const compiled=await call('gwz_latex_compile',{tex_file:imported.value.tex_file,allow_downloads:false})
+  assert.equal(compiled.isError,false,JSON.stringify(compiled))
+  assert.equal(compiled.value.pdf_audit.all_fonts_embedded,true)
+  for(const name of ['source1','source2'])assert.ok(compiled.value.pdf_audit.fonts.some(f=>f.name.includes(name)))
+  assert.equal(compiled.value.warnings.length,0)
+  const extracted=await run(python,['-c','import fitz,sys;print("".join(p.get_text() for p in fitz.open(sys.argv[1])),end="")',compiled.value.pdf])
+  assert.equal(extracted.split('⟦'+fixtures.codes[0]+'⟧').length-1,2)
+  assert.equal(extracted.split('⟦'+fixtures.codes[1]+'⟧').length-1,1)
+  await writeFile(join(root,'unbound.json'),JSON.stringify({...fixtures.review,decisions:{}}))
+  const missing=await call('gwz_latex_ocr',{source_file:'unbound.json',project_dir:'outputs/unbound'})
+  assert.equal(missing.isError,true)
+  assert.equal(downloads.length,2)
+  const first=Object.keys(fixtures.bundles)[0]
+  const bytes=await readFile(fixtures.bundles[first])
+  await writeFile(fixtures.bundles[first],Buffer.concat([bytes,Buffer.from('changed')]))
+  const changed=await call('gwz_latex_ocr',{source_file:'review.json',project_dir:'outputs/changed'})
+  assert.equal(changed.isError,true)
+  assert.match(changed.content.find(row=>row.type==='text').text,/字体包校验失败/)
 })
 
 test('real inspect → edited JSON font → ordinary/ebag/custom mixed PDF',{skip:!haveTectonic||!haveBuilder},async t=>{

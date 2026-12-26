@@ -55,13 +55,15 @@ async function setup(t) {
   return {root,ctx,fiber,call}
 }
 
-test('registers 37 tools and unload removes every contribution',async t=>{
+test('registers the current catalog and unload removes every contribution',async t=>{
   const {ctx,fiber}=await setup(t)
-  assert.equal(ctx.tools.schemas().filter(s=>s.name.startsWith('gwz_')).length,37)
+  assert.equal(ctx.tools.schemas().filter(s=>s.name.startsWith('gwz_')).length,plugin.catalog.tools.length+19)
   const skill=await ctx.skills.get('openglyph')
   assert.ok(skill.invocation.userInvocable)
   assert.match(skill.content,/gwz_latex_compile/)
   assert.match(skill.content,/OpenGlyphLoad/)
+  assert.match(skill.content,/gwz_omni/)
+  assert.match(skill.content,/review-ui/)
   assert.ok(await ctx.skills.get('openglyph-paleography'))
   const compose=ctx.tools.get('gwz_glyph_compose')
   assert.match(compose.description,/OTF\/TTF/)
@@ -71,7 +73,12 @@ test('registers 37 tools and unload removes every contribution',async t=>{
   assert.ok(ctx.tools.get('gwz_text_read'))
   assert.ok(ctx.tools.get('gwz_ocr'))
   assert.ok(ctx.tools.get('gwz_ocr_resume'))
+  assert.ok(ctx.tools.get('gwz_omni'))
+  assert.ok(ctx.tools.get('gwz_omni_resume'))
+  assert.ok(ctx.tools.get('gwz_agent_review'))
   assert.ok(ctx.tools.get('gwz_latex_ocr'))
+  assert.ok(ctx.tools.get('gwz_glyph_clean'))
+  assert.ok(ctx.tools.get('gwz_glyph_make_font'))
   await fiber.dispose()
   assert.equal(ctx.tools.schemas().filter(s=>s.name.startsWith('gwz_')).length,0)
 })
@@ -87,6 +94,79 @@ test('image OCR returns exact OCR-IDS markup and a reusable full JSON receipt',a
   assert.equal(envelope.result.text,response.value.text)
   const rejected=await call('gwz_text_read',{asset_id:'asset:'+'a'.repeat(64),layout:'page',second_options:true})
   assert.equal(rejected.isError,true)
+})
+
+test('Omni-2 whole-page OCR and offline agent review preserve alignment and local crops',async t=>{
+  const {call,root}=await setup(t)
+  await writeFile(join(root,'page.png'),Buffer.from('test page'))
+  const omni=await call('gwz_omni',{image:'page.png',mode:'thorough'})
+  assert.equal(omni.isError,false,JSON.stringify(omni))
+  assert.equal(omni.value.model.repo,'OpenGlyph/OpenGlyph-Omni-2')
+  assert.equal(omni.value.mode_id,'V2_Thorough_MaxSynergy_B3')
+  assert.equal(omni.value.alignment_schema,'openglyph.context_alignment.v1')
+  assert.equal(omni.value.alignment_pair_count,2)
+  assert.equal(omni.value.images.length,1)
+  assert.match(omni.value.local_review_ui,/guwenzi-tools review-ui/)
+
+  const resumed=await call('gwz_omni_resume',{output_dir:omni.value.output_dir})
+  assert.equal(resumed.isError,false,JSON.stringify(resumed))
+  assert.equal(resumed.value.text,omni.value.text)
+
+  const review=await call('gwz_agent_review',{source_file:omni.value.full_json,image:'page.png',units:[0]})
+  assert.equal(review.isError,false,JSON.stringify(review))
+  assert.equal(review.value.matched_detection_count,2)
+  assert.equal(review.value.unmatched_unit_count,0)
+  assert.equal(review.value.local_crop_count,1)
+  assert.equal(review.value.images.length,1)
+  assert.match(review.value.local_review_ui,/guwenzi-tools review-ui/)
+
+  const badOmni=await call('gwz_omni',{image:'page.png',asset_id:'asset:'+'a'.repeat(64)})
+  assert.equal(badOmni.isError,true)
+})
+
+test('OCR details forward threshold zero, top-k and private assets without changing the reading',async t=>{
+  const {call,root}=await setup(t)
+  await writeFile(join(root,'line.png'),'test image')
+  const assets=['asset:'+'a'.repeat(64),'asset:'+'b'.repeat(64)]
+  const response=await call('gwz_ocr',{image:'line.png',character_details:true,retrieval_threshold:0,
+    top_k:12,registered_asset_ids:assets})
+  assert.equal(response.isError,false,JSON.stringify(response))
+  assert.equal(response.value.character_details,true)
+  assert.equal(response.value.retrieval_threshold,0)
+  assert.equal(response.value.top_k,12)
+  assert.equal(response.value.characters[0].retrieval.candidates[0].candidate_id,'c1')
+  assert.equal(response.value.automatic_text_replacement,false)
+  assert.equal(response.value.confidence_calibrated,false)
+  const argv=JSON.parse((await readFile(join(root,'.fixture-ocr-argv.jsonl'),'utf8')).trim())
+  assert.ok(argv.includes('--character-details'))
+  assert.equal(argv[argv.indexOf('--retrieval-threshold')+1],'0')
+  assert.equal(argv[argv.indexOf('--top-k')+1],'12')
+  assert.deepEqual(argv.flatMap((item,i)=>item==='--registered-asset'?[argv[i+1]]:[]),assets)
+  for(const args of [{image:'line.png',layout:'page',character_details:true},
+    {image:'line.png',retrieval_threshold:.5},{image:'line.png',character_details:true,top_k:65}]){
+    const rejected=await call('gwz_ocr',args)
+    assert.equal(rejected.isError,true)
+  }
+  assert.equal((await readFile(join(root,'.fixture-ocr-argv.jsonl'),'utf8')).trim().split('\n').length,1)
+})
+
+test('cleanup and original-font tools expose component evidence and retain unverified status',async t=>{
+  const {call}=await setup(t)
+  const cleaned=await call('gwz_glyph_clean',{asset_id:'asset:'+'a'.repeat(64),remove_components:[]})
+  assert.equal(cleaned.isError,false,JSON.stringify(cleaned))
+  const visible=JSON.parse(cleaned.content.find(row=>row.type==='text').text)
+  assert.equal(visible.summary.components[0].component_id,'c0001')
+  assert.equal(visible.summary.strokes_generated,false)
+  assert.equal(visible.summary.automatic_component_removal,false)
+  const font=await call('gwz_glyph_make_font',{asset_id:'asset:'+'a'.repeat(64),index_for_search:true})
+  assert.equal(font.isError,false,JSON.stringify(font))
+  const rendered=JSON.parse(font.content.find(row=>row.type==='text').text)
+  assert.equal(rendered.summary.search_index.status,'ready')
+  assert.equal(rendered.summary.source_font_recovered,false)
+  const delivered=await call('gwz_deliver',{full_json:font.value.full_json,name:'原形字体'})
+  assert.equal(delivered.isError,false,JSON.stringify(delivered))
+  assert.equal(delivered.value.human_approval_recorded,false)
+  assert.ok(delivered.value.files.some(row=>row.name.endsWith('.zip')))
 })
 
 test('registered-image OCR exposes its exact main text to the model even without line results',async t=>{

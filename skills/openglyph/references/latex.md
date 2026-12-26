@@ -55,6 +55,16 @@
 
 模板JSON方案和IDS方案并行保留。前者能表达按编号修改、模块与饰笔；后者仍可用于明确的高层组字结构。正常LaTeX编译只消费已经生成的OTF和catalog，不会每次调用造字或云端模型。
 
+## 网页核对稿与原形字
+
+网页上找不到合适候选的字，先生成原形字体，再用“把原形字插入校订稿”插入所需位置，下载 `openglyph-ocr-review.json`。调用 `gwz_latex_ocr(source_file=核对JSON路径, project_dir=新目录)`，然后用返回的 `tex_file` 调 `gwz_latex_compile`。
+
+正文使用明确导出的校订文字；模型原稿、字框、选择记录和字体绑定保留在来源 JSON。`⟦gwz:sha256:…⟧` 引用已生成的字体包：下载后检查 SHA256、字体 cmap 和字形身份，不重新请求结构合成。不同单字字体的 U+E000 用独立命名空间区分，不能直接串接 PUA 文本。PDF 的 ActualText 保留原标记。
+
+只有标记而没有字体绑定会明确报错；需要保留已有字体绑定，不能只交付 TXT。GW/IDS 与正文缺字仍按实际需求请求合成，中断后用现有 `composition_file` 恢复，已绑定原形不参与重新合成。原图轮廓生成的字体依然是待核对稿，生成成功不等于字形或释读已经核定。
+
+直接由 Harness 处理时，`gwz_glyph_make_font` 的真实结果也能写入同一种核对 JSON：`schema` 为 `openglyph.ocr-review.v1`，`text` 保存明确校订后的正文与原形标记，`text_origin` 为 `user_revision` 或明确的 `agent_draft`，`result` 保留原 OCR 结果，`decisions` 的每个条目用 `new_glyph` 保存该次造字工具完整结果。身份、包资产与别名必须复制工具回执，不自行猜测。随后直接 `gwz_latex_ocr` → `gwz_latex_compile`，原形字体不会再合成；字形差异及释读仍保持待核定。
+
 ## 修复与验收
 
 - unknown glyph：先查实际编号，确认目录已加载，不要换成相近常用字。

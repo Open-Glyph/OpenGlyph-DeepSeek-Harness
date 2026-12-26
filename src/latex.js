@@ -99,8 +99,20 @@ export class Latex {
     if(args.text_font)command.push('--text-font',await inputFile(context.cwd,args.text_font,this.config.additionalInputRoots))
     const plan=await this.json([...command,'--plan','-o',join(context.directory,'plan.json')],context)
     const resolution={aliases:{},bundles:[]}
-    if(plan.requirements.length) {
-      const items=plan.requirements.map(row=>row.arguments)
+    const sourceFonts=plan.glyph_fonts||[]
+    for(const assetId of new Set(sourceFonts.map(row=>row.bundle_asset_id))){
+      const bindings=sourceFonts.filter(row=>row.bundle_asset_id===assetId)
+      if(!/^asset:[a-f0-9]{64}$/.test(assetId))throw new Error('原形字体包编号无效。')
+      const bundle=join(context.directory,'source-'+assetId.slice(6)+'.zip')
+      await this.controller.run(context,['asset',assetId,'--output',bundle])
+      if(await fileHash(bundle)!==assetId.slice(6))throw new Error('原形字体包校验失败。')
+      for(const row of bindings)resolution.aliases[row.key]=row.alias
+      resolution.bundles.push({path:bundle,aliases:[...new Set(bindings.map(row=>row.alias))],bindings})
+    }
+    const needed=plan.requirements.filter(row=>!Object.hasOwn(resolution.aliases,row.key))
+    if(needed.some(row=>!row.arguments))throw new Error('原形字缺少字体绑定，请传入包含已生成字体的核对 JSON。')
+    if(needed.length) {
+      const items=needed.map(row=>row.arguments)
       let composed
       if(args.composition_file){
         const {record,path}=await this.controller.stored(args.composition_file,exec)
@@ -113,7 +125,7 @@ export class Latex {
       }else composed=await this.controller.remote('glyph_compose',{items},exec)
       const value=composed.result,pack=value.print_font,rows=value.items||[]
       if(value.all_ok!==true||pack?.status!=='ready'||pack.all_items_included!==true||
-         rows.length!==plan.requirements.length||new Set(rows.map(row=>row.index)).size!==rows.length||
+         rows.length!==needed.length||new Set(rows.map(row=>row.index)).size!==rows.length||
          rows.some(row=>row.ok!==true||!Number.isInteger(row.index)||row.index<0||row.index>=rows.length)){
         throw new Error('OCR字形未全部生成，结果保留：'+composed.full_json)
       }
@@ -121,11 +133,11 @@ export class Latex {
       for(const row of rows){
         const alias=byCode.get(row.result.gwz_code)
         if(!alias)throw new Error('字体没有对应返回的字形身份：'+composed.full_json)
-        resolution.aliases[plan.requirements[row.index].key]=alias
+        resolution.aliases[needed[row.index].key]=alias
       }
       const bundle=join(context.directory,'font-bundle.zip')
       await this.controller.run(context,['asset',pack.bundle_asset.asset_id,'--output',bundle])
-      resolution.bundles.push({path:bundle,aliases:[...new Set(Object.values(resolution.aliases))]})
+      resolution.bundles.push({path:bundle,aliases:[...new Set(rows.map(row=>byCode.get(row.result.gwz_code)))]})
     }
     const mapping=join(context.directory,'resolution.json')
     await writeFile(mapping,JSON.stringify(resolution,null,2)+'\n',{flag:'wx',mode:0o600})
