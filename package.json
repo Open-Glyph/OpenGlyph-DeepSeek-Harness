@@ -1,6 +1,6 @@
 {
   "name": "@openglyph/dsh-openglyph",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Native OpenGlyph document, glyph search, structural composition and printable-font tools for DeepSeek Harness",
   "type": "module",
   "main": "src/index.js",

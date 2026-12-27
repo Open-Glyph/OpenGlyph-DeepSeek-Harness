@@ -21,7 +21,7 @@
 
 ## OpenGlyph-Omni-2 整页识别与本地工作台
 
-整页古籍/论文扫描图优先用 `gwz_omni`（`OpenGlyph-Omni-2`，`mode="fast"|"thorough"`，中断用 `gwz_omni_resume`），一次返回整页原文（保留 `<ids>`/`<gw:>`）、独立 `detections`、上下文对齐头 `alignment` 和去噪图。随后用 `gwz_agent_review` 离线结合几何锚点与上下文对齐配对检测框、生成本地裁片或 `crops.json`，不能按数组顺序硬配 `glyphs` 与 `detections`。需要人工可视化调框、看虚线 OCR 粗定位参考、切换「排印字形 / 原始标记」或重裁字图时，引导用户在终端运行本机离线工作台 `guwenzi-tools review-ui <omni目录>`；已有校订稿需离线预览排印与导出 Word/HTML 时可用 `guwenzi-tools workbench` / `typeset`。
+整页古籍/论文扫描图优先用 `gwz_omni`（`OpenGlyph-Omni-2`，`mode="fast"|"thorough"`，中断用 `gwz_omni_resume`），一次返回整页原文（保留 `<ids>`/`<gw:>`）、独立 `detections`、上下文对齐头 `alignment` 和去噪图。随后用 `gwz_agent_review` 离线结合几何锚点与上下文对齐配对检测框、生成本地裁片或 `crops.json`，不能按数组顺序硬配 `glyphs` 与 `detections`。需要人工可视化调框、看虚线 OCR 粗定位参考、切换「排印字形 / 原始标记」或重裁字图时，引导用户在终端运行本机离线工作台 `guwenzi-tools review-ui <omni目录>`；已有校订稿需离线预览排印与导出 Word/HTML 时可用 `guwenzi-tools workbench` / `typeset`（`guwenzi-tools >= 0.9.1` 首次使用会自动从魔搭/GitHub 下载并校验本地字库 `typeset-v1`，也可提前运行 `guwenzi-tools setup-data`）。
 
 ## OpenGlyph-OCR-IDS 逐行识别与排印
 

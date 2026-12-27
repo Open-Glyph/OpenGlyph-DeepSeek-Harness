@@ -81,6 +81,7 @@ gwz_transcribe 只保存已经读出的分段文本。竖排阅读顺序与原�
 
 - **离线对齐与本地裁片（`gwz_agent_review`）**：拿 `gwz_omni` 的 `full_json` 调用 `gwz_agent_review`（有原图时传 `image`），自动按**几何锚点 + Omni-2 上下文对齐头（`cli_plus_context`）**配对独立检测框，输出 `review.json`、本地无损裁片和远端补裁清单 `crops.json`。未获人工核对前仍保留 `position_verified: false`，不可按数组下标硬配 `glyphs` 与 `detections`。
 - **本地可视化校对与调框（`guwenzi-tools review-ui`）**：当存在未对齐/重叠字框、需要人工拖框调框或核对疑字时，可引导用户在终端启动离线本机工作台 `guwenzi-tools review-ui <omni目录或result.json> [--image page.png]`（纯回环 `127.0.0.1`、不上传原件、不自动发 DINO）。工作台支持点击校对字青蓝高亮对应检测框、未对齐字以虚线标示 OCR 粗定位参考并一键建框绑定、最新 6 阶段 `han_engine` 渲染真形与「排印字形 / 原始标记」一键切换，并导出重裁 `crops/*.png` 与可直接排印的 `reviewed_result.json` / `text.txt`。
+- **本地字库 `typeset-v1` 自动获取**：`guwenzi-tools >= 0.9.1`（安装 `pip install -U 'guwenzi-tools[fonts,review]'`）首次运行 `review-ui`、`workbench` 或 `typeset` 时会自动下载并 SHA-256 校验 `typeset-v1`（~85 MB，优先国内魔搭 `https://modelscope.cn/models/QuantumPsi/OpenGlyph-Typeset-Data/resolve/master/typeset-v1.tar.gz`，备源 GitHub Releases `https://github.com/Open-Glyph/Open-Glyph-Skills/releases/download/typeset-v1/typeset-v1.tar.gz`）到 `~/.cache/openglyph/typeset-v1`，也可先运行 `guwenzi-tools setup-data` 预装；无需账号登录。
 - **本地排印工作台（`guwenzi-tools workbench` / `typeset`）**：已有校订稿或 `reviewed_result.json` 需快速离线预览与导出 Word/HTML/PDF 字体包时，可使用 `guwenzi-tools workbench` 或 `typeset`；需要完整论文 LaTeX 编译时继续走下方 `gwz_latex_ocr` → `gwz_latex_compile`。
 
 ## OpenGlyph-OCR-IDS 逐行识别与排印
