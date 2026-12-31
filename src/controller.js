@@ -137,7 +137,7 @@ export class Controller {
       ...(result.character_details?{character_details:true,characters:result.characters,
         detection:result.detection,retrieval_threshold:result.retrieval_threshold,top_k:result.top_k,
         confidence_calibrated:false,automatic_text_replacement:false}:{}),
-      reading_verified:false,images:[],next_tools:['gwz_latex_ocr']}
+      reading_verified:false,images:[],next_tools:['gwz_agent_review','gwz_typeset']}
   }
 
   async omni(args,exec) {
@@ -176,7 +176,7 @@ export class Controller {
       alignment_schema:alignment?.schema||null,
       alignment_pair_count:Array.isArray(alignment?.pairs)?alignment.pairs.length:0,
       reading_verified:false,images,
-      next_tools:['gwz_agent_review','gwz_latex_ocr'],
+      next_tools:['gwz_agent_review','gwz_typeset','gwz_lexicon_head'],
       local_review_ui:'需要人工对照原页调框、看虚线粗定位或切换排印字形/原始标记校对时，可在终端运行 guwenzi-tools review-ui '+output}
   }
 
@@ -212,8 +212,78 @@ export class Controller {
       unmatched_unit_count:index.unmatched_unit_count,reader_box_overlap_count:index.reader_box_overlap_count,
       local_crop_count:index.local_crop_count,pending_crop_count:index.pending_crop_count,
       pending_search_count:index.pending_search_count,images,
-      next_tools:['gwz_crop','gwz_glyph_search','gwz_latex_ocr'],
+      next_tools:['gwz_crop','gwz_glyph_search','gwz_lexicon_head','gwz_typeset'],
       local_review_ui:'存在未匹配/重叠字框需要可视化调框时，可在终端运行 guwenzi-tools review-ui '+source+(args.image?' --image '+args.image:'')}
+  }
+
+  async setupData(args,exec) {
+    const context=await this.stage(exec,'准备本地字库')
+    const command=['setup-data','--quiet']
+    if(args.mirror)command.push('--mirror',args.mirror)
+    if(args.force)command.push('--force')
+    const ran=await this.run(context,command)
+    return {status:'ready',...(ran.result||ran),images:[]}
+  }
+
+  async typeset(args,exec) {
+    const context=await this.stage(exec,'CLI本地排印')
+    const source=await inputFile(context.cwd,args.source_file,this.config.additionalInputRoots)
+    const output=await workspacePath(context.cwd,args.output_dir,{existing:false})
+    const command=['typeset',source,'--output',output]
+    if(args.preview!==false)command.push('--preview')
+    if(args.writing_mode)command.push('--writing-mode',args.writing_mode)
+    if(args.title)command.push('--title',args.title)
+    if(args.font_size!==undefined)command.push('--font-size',String(args.font_size))
+    if(args.line_height!==undefined)command.push('--line-height',String(args.line_height))
+    if(args.pdf)command.push('--pdf')
+    if(args.no_download)command.push('--no-download')
+    const ran=await this.run(context,command)
+    const res=ran.result||ran
+    return {status:'typeset_ready',output_dir:output,...res,images:[],
+      local_workbench:'需要人机共同精修版式或导出自定义稿件时，可在终端运行 guwenzi-tools workbench '+source}
+  }
+
+  async lexiconSearch(args,exec) {
+    const context=await this.stage(exec,'字头考释检索')
+    const command=['lexicon','search']
+    if(args.query)command.push(args.query)
+    if(args.type)command.push('--type',args.type)
+    if(args.rhyme)command.push('--rhyme',args.rhyme)
+    if(args.initial)command.push('--initial',args.initial)
+    if(args.author)command.push('--author',args.author)
+    if(args.journal)command.push('--journal',args.journal)
+    if(args.year)command.push('--year',args.year)
+    if(args.year_from!==undefined)command.push('--year-from',String(args.year_from))
+    if(args.year_to!==undefined)command.push('--year-to',String(args.year_to))
+    if(args.bibtex_type)command.push('--bibtex-type',args.bibtex_type)
+    if(args.has_ids)command.push('--has-ids')
+    if(args.has_refs)command.push('--has-refs')
+    if(args.page!==undefined)command.push('--page',String(args.page))
+    if(args.page_size!==undefined)command.push('--page-size',String(args.page_size))
+    const ran=await this.run(context,command)
+    return {status:'lexicon_results',...(ran.result||ran),images:[]}
+  }
+
+  async lexiconHead(args,exec) {
+    const context=await this.stage(exec,'字头考释详档')
+    const ran=await this.run(context,['lexicon','head',args.target])
+    return {status:'lexicon_head',...(ran.result||ran),images:[]}
+  }
+
+  async lexiconLit(args,exec) {
+    const context=await this.stage(exec,'考释文献检索')
+    const command=['lexicon','lit']
+    if(args.query)command.push(args.query)
+    if(args.author)command.push('--author',args.author)
+    if(args.journal)command.push('--journal',args.journal)
+    if(args.year)command.push('--year',args.year)
+    if(args.year_from!==undefined)command.push('--year-from',String(args.year_from))
+    if(args.year_to!==undefined)command.push('--year-to',String(args.year_to))
+    if(args.bibtex_type)command.push('--bibtex-type',args.bibtex_type)
+    if(args.page!==undefined)command.push('--page',String(args.page))
+    if(args.page_size!==undefined)command.push('--page-size',String(args.page_size))
+    const ran=await this.run(context,command)
+    return {status:'lexicon_literature',...(ran.result||ran),images:[]}
   }
 
   async resume(args,exec) {

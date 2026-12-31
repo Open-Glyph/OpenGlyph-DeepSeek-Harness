@@ -102,6 +102,27 @@ else if(command==='upload'){
   await writeFile(reviewFile,JSON.stringify(index))
   await writeFile(cropsFile,JSON.stringify({items:[{asset_id:assets.png.asset_id,bbox_px:[10,10,40,40]}]}))
   answer({ok:true,result:{...index,files:{review:reviewFile,crops:cropsFile}}})
+}else if(command==='setup-data'){
+  answer({ok:true,result:{dest:'/tmp/typeset-v1',installed:true,verified:true}})
+}else if(command==='typeset'){
+  const srcPath=args[0],output=args[args.indexOf('--output')+1]
+  await readFile(srcPath)
+  await mkdir(output,{recursive:true})
+  const html=join(output,'preview.html'),docx=join(output,'document.docx')
+  await writeFile(html,'<!doctype html><p>ok</p>')
+  await writeFile(docx,payloads.word)
+  answer({ok:true,result:{output,files:{html,docx},unresolved_markers:[]}})
+}else if(command==='lexicon'){
+  const action=args[0]
+  if(action==='status'){
+    answer({ok:true,result:{available:true,counts:{character_heads:897,character_readings:950,literature:1168,rhymes:56,initials:332}}})
+  }else if(action==='head'){
+    answer({ok:true,result:{id:802001,display:args[1]||'簠',rhyme:'-a魚',initial:'PA',readings:[{rhyme:'-a魚',initial:'PA',note:''}],references:[{literature_id:1655328,title:'䀇、簠考辨',author:'高明',year:'1982'}]}})
+  }else if(action==='lit'){
+    answer({ok:true,result:{items:[{id:1658383,title:'重論殷墟卜辭所謂“㲹”字',author:'陳劍',year:'2025'}],total:1,page:1,total_pages:1}})
+  }else{
+    answer({ok:true,result:{query:args[1]||'',heads:{items:[{id:802001,display:'簠',rhyme:'-a魚',initial:'PA',ref_count:5}],total:1},literature:{items:[],total:0}}})
+  }
 }else if(command==='call'){
   let stdin='';for await(const chunk of process.stdin)stdin+=chunk
   const arguments_=JSON.parse(stdin)

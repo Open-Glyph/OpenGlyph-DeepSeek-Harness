@@ -1,7 +1,7 @@
 {
   "name": "@openglyph/dsh-openglyph",
-  "version": "0.5.1",
-  "description": "Native OpenGlyph document, glyph search, structural composition and printable-font tools for DeepSeek Harness",
+  "version": "0.6.0",
+  "description": "Native OpenGlyph Omni-2 OCR, glyph search, paleography lexicon, structural composition and CLI local typesetting tools for DeepSeek Harness",
   "type": "module",
   "main": "src/index.js",
   "exports": {
@@ -13,8 +13,6 @@
     "data",
     "docs",
     "skills",
-    "runtime",
-    "assets",
     "cordis.patch.yml",
     "README.md",
     "LICENSE",
@@ -42,11 +40,12 @@
     "openglyph",
     "guwenzi",
     "paleography",
-    "kage",
-    "latex"
+    "lexicon",
+    "typesetting",
+    "omni-2"
   ],
   "scripts": {
-    "test": "node --test tests/*.test.js",
+    "test": "node --test tests/plugin.test.js tests/json-boundary.test.js",
     "check": "node scripts/check.js",
     "pack:check": "npm pack --dry-run --ignore-scripts"
   },

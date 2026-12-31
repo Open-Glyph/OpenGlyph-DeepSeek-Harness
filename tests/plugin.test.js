@@ -57,11 +57,13 @@ async function setup(t) {
 
 test('registers the current catalog and unload removes every contribution',async t=>{
   const {ctx,fiber}=await setup(t)
-  assert.equal(ctx.tools.schemas().filter(s=>s.name.startsWith('gwz_')).length,plugin.catalog.tools.length+19)
+  assert.equal(ctx.tools.schemas().filter(s=>s.name.startsWith('gwz_')).length,plugin.catalog.tools.length+17)
+  assert.equal(ctx.tools.schemas().filter(s=>s.name.startsWith('gwz_latex_')).length,0)
   const skill=await ctx.skills.get('openglyph')
   assert.ok(skill.invocation.userInvocable)
-  assert.match(skill.content,/gwz_latex_compile/)
-  assert.match(skill.content,/OpenGlyphLoad/)
+  assert.doesNotMatch(skill.content,/gwz_latex_compile/)
+  assert.match(skill.content,/gwz_typeset/)
+  assert.match(skill.content,/gwz_lexicon_head/)
   assert.match(skill.content,/gwz_omni/)
   assert.match(skill.content,/review-ui/)
   assert.ok(await ctx.skills.get('openglyph-paleography'))
@@ -76,7 +78,11 @@ test('registers the current catalog and unload removes every contribution',async
   assert.ok(ctx.tools.get('gwz_omni'))
   assert.ok(ctx.tools.get('gwz_omni_resume'))
   assert.ok(ctx.tools.get('gwz_agent_review'))
-  assert.ok(ctx.tools.get('gwz_latex_ocr'))
+  assert.ok(ctx.tools.get('gwz_setup_data'))
+  assert.ok(ctx.tools.get('gwz_typeset'))
+  assert.ok(ctx.tools.get('gwz_lexicon_search'))
+  assert.ok(ctx.tools.get('gwz_lexicon_head'))
+  assert.ok(ctx.tools.get('gwz_lexicon_lit'))
   assert.ok(ctx.tools.get('gwz_glyph_clean'))
   assert.ok(ctx.tools.get('gwz_glyph_make_font'))
   await fiber.dispose()
@@ -122,6 +128,37 @@ test('Omni-2 whole-page OCR and offline agent review preserve alignment and loca
 
   const badOmni=await call('gwz_omni',{image:'page.png',asset_id:'asset:'+'a'.repeat(64)})
   assert.equal(badOmni.isError,true)
+})
+
+test('CLI native typesetting (no LaTeX), setup-data, and lexicon lookup work end to end',async t=>{
+  const {call,root}=await setup(t)
+  await writeFile(join(root,'draft.txt'),'山<ids>⿺电眉</ids>\n')
+
+  const check=await call('gwz_check',{})
+  assert.equal(check.isError,false,JSON.stringify(check))
+  assert.equal(check.value.status,'ready')
+  assert.equal(check.value.lexicon.counts.character_heads,897)
+
+  const dataSetup=await call('gwz_setup_data',{mirror:'modelscope'})
+  assert.equal(dataSetup.isError,false,JSON.stringify(dataSetup))
+  assert.equal(dataSetup.value.verified,true)
+
+  const ts=await call('gwz_typeset',{source_file:'draft.txt',output_dir:'outputs/typeset-demo',writing_mode:'vertical-rl',title:'测试稿'})
+  assert.equal(ts.isError,false,JSON.stringify(ts))
+  assert.equal(ts.value.status,'typeset_ready')
+  assert.match(ts.value.local_workbench,/guwenzi-tools workbench/)
+
+  const lexHead=await call('gwz_lexicon_head',{target:'簠'})
+  assert.equal(lexHead.isError,false,JSON.stringify(lexHead))
+  assert.equal(lexHead.value.id,802001)
+
+  const lexSearch=await call('gwz_lexicon_search',{query:'簠',rhyme:'鱼',has_refs:true})
+  assert.equal(lexSearch.isError,false,JSON.stringify(lexSearch))
+  assert.equal(lexSearch.value.heads.total,1)
+
+  const lexLit=await call('gwz_lexicon_lit',{query:'陈剑',year_from:2024})
+  assert.equal(lexLit.isError,false,JSON.stringify(lexLit))
+  assert.equal(lexLit.value.total,1)
 })
 
 test('OCR details forward threshold zero, top-k and private assets without changing the reading',async t=>{
